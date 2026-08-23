@@ -32,7 +32,7 @@ interface RecordDrawerProps {
   templates: ObjectTemplate[];
   allRecords: DataRecord[];
   relationships: RecordRelationship[];
-  onSave: (recordData: Partial<DataRecord>) => Promise<void>;
+  onSave: (recordData: Partial<DataRecord>) => Promise<any>;
   onDelete?: (recordId: string) => Promise<void>;
   onNavigateToRecord: (recordId: string) => void;
   onDecomposeNoteIntoTasks?: (note: DataRecord) => void;

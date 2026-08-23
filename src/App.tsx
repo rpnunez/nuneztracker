@@ -20,6 +20,7 @@ import { SchemaStudio } from './components/SchemaStudio';
 import { PhpBackendModal } from './components/PhpBackendModal';
 import { DeepPlannerModal } from './components/DeepPlannerModal';
 import { FastAiModal } from './components/FastAiModal';
+import { GoogleKeepModal } from './components/GoogleKeepModal';
 import { Sparkles, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -45,6 +46,7 @@ export default function App() {
   const [phpModalOpen, setPhpModalOpen] = useState(false);
   const [deepPlanModalOpen, setDeepPlanModalOpen] = useState(false);
   const [fastAiModalOpen, setFastAiModalOpen] = useState(false);
+  const [keepModalOpen, setKeepModalOpen] = useState(false);
 
   // Status & Notifications
   const [isLoading, setIsLoading] = useState(true);
@@ -140,25 +142,28 @@ export default function App() {
   };
 
   // Handler: Save (Create/Update) Record
-  const handleSaveRecord = async (recordData: Partial<DataRecord>) => {
+  const handleSaveRecord = async (recordData: Partial<DataRecord>): Promise<DataRecord> => {
     try {
+      let result: DataRecord;
       if (recordData.id) {
         // Update
-        const updated = await api.updateRecord(recordData.id, recordData);
-        setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-        showToast(`Saved "${updated.title}"`);
+        result = await api.updateRecord(recordData.id, recordData);
+        setRecords((prev) => prev.map((r) => (r.id === result.id ? result : r)));
+        showToast(`Saved "${result.title}"`);
       } else {
         // Create
-        const created = await api.createRecord(recordData);
-        setRecords((prev) => [created, ...prev]);
-        showToast(`Created new ${created.title}`);
+        result = await api.createRecord(recordData);
+        setRecords((prev) => [result, ...prev]);
+        showToast(`Created new ${result.title}`);
       }
 
       // Reload relationships to catch any updated foreign key relations
       const updatedRels = await api.getRelationships();
       setRelationships(updatedRels);
+      return result;
     } catch (err) {
       console.error('Failed to save record:', err);
+      throw err;
     }
   };
 
@@ -377,6 +382,7 @@ export default function App() {
         onOpenSchemaStudio={() => setCurrentViewTab('schema')}
         onOpenDeepPlan={() => setDeepPlanModalOpen(true)}
         onOpenPhpExport={() => setPhpModalOpen(true)}
+        onOpenKeepSync={() => setKeepModalOpen(true)}
       />
 
       {/* 2. Main Center Workspace */}
@@ -402,6 +408,7 @@ export default function App() {
           onOpenFastAi={() => setFastAiModalOpen(true)}
           onOpenDeepPlan={() => setDeepPlanModalOpen(true)}
           onResetDatabase={handleResetDatabase}
+          onOpenKeepSync={() => setKeepModalOpen(true)}
         />
 
         {/* View Content Area */}
@@ -546,7 +553,17 @@ export default function App() {
         onCreateRecord={handleSaveRecord}
       />
 
-      {/* 7. Toast Notification Banner */}
+      {/* 7. Google Keep Notes Sync & Import Modal */}
+      <GoogleKeepModal
+        isOpen={keepModalOpen}
+        onClose={() => setKeepModalOpen(false)}
+        dataTypes={dataTypes}
+        onCreateRecord={handleSaveRecord}
+        onRefreshData={loadWorkspaceData}
+        showToast={showToast}
+      />
+
+      {/* 8. Toast Notification Banner */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 text-xs font-medium border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />

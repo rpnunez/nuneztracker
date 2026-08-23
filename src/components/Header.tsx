@@ -36,6 +36,7 @@ interface HeaderProps {
   onOpenFastAi: () => void;
   onOpenDeepPlan: () => void;
   onResetDatabase: () => void;
+  onOpenKeepSync?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -55,6 +56,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenFastAi,
   onOpenDeepPlan,
   onResetDatabase,
+  onOpenKeepSync,
 }) => {
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
 
@@ -175,6 +177,22 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Action Buttons */}
       <div className="flex items-center gap-2">
+        {/* Google Keep Sync Button */}
+        {onOpenKeepSync && (
+          <button
+            onClick={onOpenKeepSync}
+            title="Import & Sync notes from Google Keep"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-medium transition"
+          >
+            <div className="w-3.5 h-3.5 rounded bg-amber-500 flex items-center justify-center text-white text-[8px]">
+              <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 fill-current">
+                <path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1l-.85.6V16h-4v-1.3l-.85-.6C7.8 13.16 7 11.18 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 2.18-.8 4.16-2.15 5.1z" />
+              </svg>
+            </div>
+            <span className="hidden sm:inline">Google Keep</span>
+          </button>
+        )}
+
         {/* Fast AI Capture Button */}
         <button
           onClick={onOpenFastAi}

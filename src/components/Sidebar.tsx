@@ -26,6 +26,7 @@ interface SidebarProps {
   onOpenSchemaStudio: () => void;
   onOpenDeepPlan: () => void;
   onOpenPhpExport: () => void;
+  onOpenKeepSync?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -40,6 +41,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSchemaStudio,
   onOpenDeepPlan,
   onOpenPhpExport,
+  onOpenKeepSync,
 }) => {
   return (
     <aside className="w-64 flex-shrink-0 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col h-full select-none">
@@ -190,6 +192,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 PRO
               </span>
             </button>
+
+            {onOpenKeepSync && (
+              <button
+                onClick={onOpenKeepSync}
+                className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition text-slate-300 hover:bg-slate-800/60 hover:text-white group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-4 h-4 rounded bg-amber-500 flex items-center justify-center text-white text-[10px]">
+                    <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 fill-current">
+                      <path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1l-.85.6V16h-4v-1.3l-.85-.6C7.8 13.16 7 11.18 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 2.18-.8 4.16-2.15 5.1z" />
+                    </svg>
+                  </div>
+                  <span>Google Keep Notes</span>
+                </div>
+                <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30">
+                  SYNC
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
