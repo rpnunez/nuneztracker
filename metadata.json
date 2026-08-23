@@ -1,0 +1,8 @@
+{
+  "name": "NunezTracker",
+  "description": "Extensible self-hostable Notes, Tasks, and Project Management platform with dynamic data types, custom fields, relational templates, MySQL/PHP export, and Gemini intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
