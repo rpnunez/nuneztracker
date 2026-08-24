@@ -9,10 +9,25 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-// Keep Scopes
-export const KEEP_SCOPES = [
-  'https://www.googleapis.com/auth/keep',
-  'https://www.googleapis.com/auth/keep.readonly',
+// Google Workspace requested scopes (scoped to minimum necessary and non-enterprise standard scopes)
+export const WORKSPACE_SCOPES = {
+  docs: [
+    'https://www.googleapis.com/auth/documents',
+    'https://www.googleapis.com/auth/drive.file',
+  ],
+  calendar: [
+    'https://www.googleapis.com/auth/calendar.events',
+  ],
+  gmail: [
+    'https://www.googleapis.com/auth/gmail.send',
+    'https://www.googleapis.com/auth/gmail.compose',
+  ],
+};
+
+export const ALL_WORKSPACE_SCOPES = [
+  ...WORKSPACE_SCOPES.docs,
+  ...WORKSPACE_SCOPES.calendar,
+  ...WORKSPACE_SCOPES.gmail,
 ];
 
 // Initialize Firebase App singleton safely
@@ -37,7 +52,6 @@ export const initAuth = (
       if (cachedAccessToken) {
         if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
       } else if (!isSigningIn) {
-        // If logged in via Firebase Auth but don't have OAuth access token yet, user can click to connect Keep
         if (onAuthSuccess) onAuthSuccess(user, null);
       }
     } else {
@@ -49,17 +63,17 @@ export const initAuth = (
 };
 
 /**
- * Initiate Google Sign-In with popup requesting Google Keep scopes.
+ * Initiate Google Sign-In with popup requesting specified or all Workspace scopes.
  */
 export const googleSignIn = async (
-  additionalScopes: string[] = KEEP_SCOPES
+  additionalScopes: string[] = ALL_WORKSPACE_SCOPES
 ): Promise<{ user: User; accessToken: string } | null> => {
   try {
     isSigningIn = true;
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'consent' });
 
-    // Request Keep scopes
+    // Request required scopes
     additionalScopes.forEach((scope) => provider.addScope(scope));
 
     const result = await signInWithPopup(auth, provider);
@@ -75,7 +89,7 @@ export const googleSignIn = async (
       accessToken: cachedAccessToken || '',
     };
   } catch (error: any) {
-    console.error('Google Keep Sign In error:', error);
+    console.error('Google Workspace Sign In error:', error);
     throw error;
   } finally {
     isSigningIn = false;
@@ -87,6 +101,13 @@ export const googleSignIn = async (
  */
 export const getAccessToken = async (): Promise<string | null> => {
   return cachedAccessToken;
+};
+
+/**
+ * Set in-memory access token
+ */
+export const setCachedAccessToken = (token: string | null): void => {
+  cachedAccessToken = token;
 };
 
 /**

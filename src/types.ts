@@ -46,6 +46,9 @@ export interface DataType {
   icon: string;
   color: string; // e.g. 'indigo', 'emerald', 'amber', 'rose', 'sky', 'purple', 'teal'
   isSystem: boolean;
+  enableComments?: boolean; // Controls whether comments are enabled for records of this type
+  enableRecordHistory?: boolean; // Controls full snapshot revisions
+  enableFieldHistory?: boolean; // Controls per-field granular change tracking
   createdAt: string;
   updatedAt: string;
 }
@@ -71,12 +74,56 @@ export interface RecordRelationship {
   createdAt: string;
 }
 
+export interface RecordComment {
+  id: string;
+  recordId: string;
+  authorName: string;
+  authorEmail?: string;
+  authorAvatar?: string;
+  content: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface FieldChange {
+  fieldId: string;
+  fieldName: string;
+  oldValue: any;
+  newValue: any;
+}
+
+export interface RecordRevision {
+  id: string;
+  recordId: string;
+  revisionNumber: number;
+  title: string;
+  fields: Record<string, any>;
+  author: string;
+  reason?: string;
+  createdAt: string;
+  changes?: FieldChange[];
+}
+
+export interface FieldHistoryItem {
+  id: string;
+  recordId: string;
+  fieldId: string;
+  fieldName: string;
+  oldValue: any;
+  newValue: any;
+  author: string;
+  timestamp: string;
+}
+
 export interface DataRecord {
   id: string;
   dataTypeId: string;
   templateId?: string | null;
   title: string;
   fields: Record<string, any>;
+  comments?: RecordComment[];
+  revisions?: RecordRevision[];
+  fieldHistory?: FieldHistoryItem[];
   createdAt: string;
   updatedAt: string;
   isArchived?: boolean;

@@ -5,6 +5,7 @@ import {
   ObjectTemplate,
   DataRecord,
   RecordRelationship,
+  RecordRevision,
   ViewMode,
 } from './types';
 import { api } from './lib/api';
@@ -16,11 +17,15 @@ import { ListView } from './components/views/ListView';
 import { CalendarView } from './components/views/CalendarView';
 import { GraphView } from './components/views/GraphView';
 import { RecordDrawer } from './components/RecordDrawer';
+import { ViewRecordModal } from './components/ViewRecordModal';
 import { SchemaStudio } from './components/SchemaStudio';
 import { PhpBackendModal } from './components/PhpBackendModal';
 import { DeepPlannerModal } from './components/DeepPlannerModal';
 import { FastAiModal } from './components/FastAiModal';
 import { GoogleKeepModal } from './components/GoogleKeepModal';
+import { GoogleWorkspaceModal } from './components/GoogleWorkspaceModal';
+import { SettingsModal } from './components/SettingsModal';
+import { workspaceSearchIndex } from './lib/searchIndexer';
 import { Sparkles, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 
 export default function App() {
@@ -43,10 +48,17 @@ export default function App() {
   const [drawerInitialTypeId, setDrawerInitialTypeId] = useState<string>('tasks');
   const [drawerInitialTemplateId, setDrawerInitialTemplateId] = useState<string | null>(null);
 
+  // View Record Modal State (Read-only expanded inspector with history & comments)
+  const [viewRecordModalOpen, setViewRecordModalOpen] = useState(false);
+  const [viewingRecord, setViewingRecord] = useState<DataRecord | null>(null);
+
   const [phpModalOpen, setPhpModalOpen] = useState(false);
   const [deepPlanModalOpen, setDeepPlanModalOpen] = useState(false);
   const [fastAiModalOpen, setFastAiModalOpen] = useState(false);
   const [keepModalOpen, setKeepModalOpen] = useState(false);
+  const [workspaceModalOpen, setWorkspaceModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
   // Status & Notifications
   const [isLoading, setIsLoading] = useState(true);
@@ -85,6 +97,11 @@ export default function App() {
     loadWorkspaceData();
   }, []);
 
+  // Update dedicated search index service whenever workspace data changes
+  useEffect(() => {
+    workspaceSearchIndex.updateIndex(records, dataTypes, customFields, templates);
+  }, [records, dataTypes, customFields, templates]);
+
   // Compute record counts per data type
   const recordCountsByType = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -99,30 +116,9 @@ export default function App() {
     return dataTypes.find((t) => t.id === selectedTypeId) || null;
   }, [dataTypes, selectedTypeId]);
 
-  // Filtered records based on selected type and search query
+  // Filtered records using dedicated high-speed fuzzy search index service
   const filteredRecords = useMemo(() => {
-    let result = records;
-
-    // Filter by type
-    if (selectedTypeId) {
-      result = result.filter((r) => r.dataTypeId === selectedTypeId);
-    }
-
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter((r) => {
-        if (r.title.toLowerCase().includes(q)) return true;
-        // Search custom field values
-        return Object.values(r.fields).some((val) => {
-          if (typeof val === 'string' && val.toLowerCase().includes(q)) return true;
-          if (Array.isArray(val) && val.some((v) => String(v).toLowerCase().includes(q))) return true;
-          return false;
-        });
-      });
-    }
-
-    return result;
+    return workspaceSearchIndex.searchRecordsFuzzy(records, searchQuery, selectedTypeId);
   }, [records, selectedTypeId, searchQuery]);
 
   // Handler: Open Drawer for New Record
@@ -133,12 +129,91 @@ export default function App() {
     setRecordDrawerOpen(true);
   };
 
-  // Handler: Open Drawer for Existing Record
+  // Handler: Open View Modal for Record (Clean read-only overview, relationships, history, and comments)
+  const handleOpenViewRecord = (record: DataRecord) => {
+    // Find latest version from records in memory
+    const fresh = records.find((r) => r.id === record.id) || record;
+    setViewingRecord(fresh);
+    setViewRecordModalOpen(true);
+  };
+
+  // Handler: Open Drawer for Editing Existing Record
   const handleOpenEditRecord = (record: DataRecord) => {
     setEditingRecord(record);
     setDrawerInitialTypeId(record.dataTypeId);
     setDrawerInitialTemplateId(record.templateId || null);
     setRecordDrawerOpen(true);
+  };
+
+  // Handler: Add comment to record
+  const handleAddComment = async (recordId: string, comment: { authorName: string; content: string }) => {
+    try {
+      const target = records.find((r) => r.id === recordId);
+      if (!target) return;
+      const newComment = {
+        id: `cmt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        recordId,
+        authorName: comment.authorName || 'Workspace Member',
+        content: comment.content,
+        createdAt: new Date().toISOString(),
+      };
+      const updatedComments = [...(target.comments || []), newComment];
+      const updated = await api.updateRecord(recordId, { comments: updatedComments } as any);
+      setRecords((prev) => prev.map((r) => (r.id === recordId ? updated : r)));
+      if (viewingRecord && viewingRecord.id === recordId) {
+        setViewingRecord(updated);
+      }
+      showToast('Comment posted');
+    } catch (err) {
+      console.error('Failed to post comment:', err);
+    }
+  };
+
+  // Handler: Delete comment from record
+  const handleDeleteComment = async (recordId: string, commentId: string) => {
+    try {
+      const target = records.find((r) => r.id === recordId);
+      if (!target) return;
+      const updatedComments = (target.comments || []).filter((c) => c.id !== commentId);
+      const updated = await api.updateRecord(recordId, { comments: updatedComments } as any);
+      setRecords((prev) => prev.map((r) => (r.id === recordId ? updated : r)));
+      if (viewingRecord && viewingRecord.id === recordId) {
+        setViewingRecord(updated);
+      }
+      showToast('Comment deleted');
+    } catch (err) {
+      console.error('Failed to delete comment:', err);
+    }
+  };
+
+  // Handler: Restore a snapshot revision
+  const handleRestoreRevision = async (recordId: string, revision: RecordRevision) => {
+    try {
+      const target = records.find((r) => r.id === recordId);
+      if (!target) return;
+      const updated = await api.updateRecord(recordId, {
+        title: revision.title,
+        fields: revision.fields,
+        _author: 'Admin User',
+        _reason: `Restored snapshot to Revision #${revision.revisionNumber}`,
+      } as any);
+      setRecords((prev) => prev.map((r) => (r.id === recordId ? updated : r)));
+      if (viewingRecord && viewingRecord.id === recordId) {
+        setViewingRecord(updated);
+      }
+      showToast(`Restored record to Revision #${revision.revisionNumber}`);
+    } catch (err) {
+      console.error('Failed to restore revision:', err);
+    }
+  };
+
+  // Handler: Open related record from inside View modal
+  const handleOpenLinkedRecord = (linkedRecordId: string) => {
+    const target = records.find((r) => r.id === linkedRecordId);
+    if (target) {
+      setViewingRecord(target);
+      setViewRecordModalOpen(true);
+    }
   };
 
   // Handler: Save (Create/Update) Record
@@ -363,6 +438,8 @@ export default function App() {
     <div className="flex h-screen w-screen overflow-hidden bg-slate-100 font-sans antialiased text-slate-900">
       {/* 1. Left Sidebar Navigation */}
       <Sidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
         dataTypes={dataTypes}
         selectedTypeId={selectedTypeId}
         currentViewTab={currentViewTab}
@@ -382,7 +459,7 @@ export default function App() {
         onOpenSchemaStudio={() => setCurrentViewTab('schema')}
         onOpenDeepPlan={() => setDeepPlanModalOpen(true)}
         onOpenPhpExport={() => setPhpModalOpen(true)}
-        onOpenKeepSync={() => setKeepModalOpen(true)}
+        onOpenSettings={() => setSettingsModalOpen(true)}
       />
 
       {/* 2. Main Center Workspace */}
@@ -399,7 +476,7 @@ export default function App() {
           onSetSearchQuery={setSearchQuery}
           onSetViewMode={setViewMode}
           onOpenNewRecord={(dataTypeId, templateId) => handleOpenNewRecord(dataTypeId, templateId)}
-          onOpenRecord={handleOpenEditRecord}
+          onOpenRecord={handleOpenViewRecord}
           onSelectType={(typeId) => {
             setSelectedTypeId(typeId);
             setCurrentViewTab('records');
@@ -408,7 +485,8 @@ export default function App() {
           onOpenFastAi={() => setFastAiModalOpen(true)}
           onOpenDeepPlan={() => setDeepPlanModalOpen(true)}
           onResetDatabase={handleResetDatabase}
-          onOpenKeepSync={() => setKeepModalOpen(true)}
+          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          onOpenSettings={() => setSettingsModalOpen(true)}
         />
 
         {/* View Content Area */}
@@ -438,7 +516,7 @@ export default function App() {
               records={records}
               dataTypes={dataTypes}
               relationships={relationships}
-              onOpenRecord={handleOpenEditRecord}
+              onOpenRecord={handleOpenViewRecord}
             />
           ) : viewMode === 'board' ? (
             <BoardView
@@ -449,7 +527,7 @@ export default function App() {
               allRecords={records}
               relationships={relationships}
               currentDataType={currentDataType}
-              onOpenRecord={handleOpenEditRecord}
+              onOpenRecord={handleOpenViewRecord}
               onQuickCreateRecord={(prefilled) => {
                 const targetType = selectedTypeId || 'tasks';
                 handleOpenNewRecord(targetType);
@@ -465,7 +543,7 @@ export default function App() {
               allRecords={records}
               relationships={relationships}
               currentDataType={currentDataType}
-              onOpenRecord={handleOpenEditRecord}
+              onOpenRecord={handleOpenViewRecord}
               onQuickCreateRecord={() => {
                 const targetType = selectedTypeId || 'tasks';
                 handleOpenNewRecord(targetType);
@@ -481,7 +559,7 @@ export default function App() {
               allRecords={records}
               relationships={relationships}
               currentDataType={currentDataType}
-              onOpenRecord={handleOpenEditRecord}
+              onOpenRecord={handleOpenViewRecord}
               onQuickCreateRecord={(prefilled) => {
                 const targetType = selectedTypeId || 'tasks';
                 handleOpenNewRecord(targetType);
@@ -497,7 +575,7 @@ export default function App() {
               allRecords={records}
               relationships={relationships}
               currentDataType={currentDataType}
-              onOpenRecord={handleOpenEditRecord}
+              onOpenRecord={handleOpenViewRecord}
               onQuickCreateRecord={() => {
                 const targetType = selectedTypeId || 'tasks';
                 handleOpenNewRecord(targetType);
@@ -508,7 +586,32 @@ export default function App() {
         </div>
       </main>
 
-      {/* 3. Record Drawer (Inspector & Dynamic Form Builder) */}
+      {/* 3. View Record Modal (Full Read-Only Inspector with Revisions & Comments) */}
+      <ViewRecordModal
+        isOpen={viewRecordModalOpen}
+        onClose={() => setViewRecordModalOpen(false)}
+        record={viewingRecord}
+        dataTypes={dataTypes}
+        customFields={customFields}
+        templates={templates}
+        allRecords={records}
+        relationships={relationships}
+        onEditRecord={(record) => {
+          setViewRecordModalOpen(false);
+          handleOpenEditRecord(record);
+        }}
+        onDeleteRecord={async (recordId) => {
+          setViewRecordModalOpen(false);
+          await handleDeleteRecord(recordId);
+        }}
+        onAddComment={handleAddComment}
+        onDeleteComment={handleDeleteComment}
+        onRestoreRevision={handleRestoreRevision}
+        onOpenLinkedRecord={handleOpenLinkedRecord}
+        onDecomposeNoteIntoTasks={handleDecomposeNote}
+      />
+
+      {/* 4. Record Drawer (Inspector & Dynamic Form Builder) */}
       <RecordDrawer
         isOpen={recordDrawerOpen}
         onClose={() => setRecordDrawerOpen(false)}
@@ -563,7 +666,42 @@ export default function App() {
         showToast={showToast}
       />
 
-      {/* 8. Toast Notification Banner */}
+      {/* 8. Google Workspace Hub Modal (Docs, Calendar, Gmail) */}
+      <GoogleWorkspaceModal
+        isOpen={workspaceModalOpen}
+        onClose={() => setWorkspaceModalOpen(false)}
+        records={records}
+        dataTypes={dataTypes}
+        customFields={customFields}
+        showToast={showToast}
+      />
+
+      {/* 9. Workspace Settings & Integrations Modal */}
+      <SettingsModal
+        isOpen={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        dataTypes={dataTypes}
+        customFields={customFields}
+        templates={templates}
+        records={records}
+        relationships={relationships}
+        onResetDatabase={handleResetDatabase}
+        onOpenWorkspaceModal={(tab) => {
+          setWorkspaceModalOpen(true);
+        }}
+        onOpenKeepModal={() => {
+          setKeepModalOpen(true);
+        }}
+        onOpenSchemaStudio={() => {
+          setCurrentViewTab('schema');
+        }}
+        onOpenPhpExport={() => {
+          setPhpModalOpen(true);
+        }}
+        showToast={showToast}
+      />
+
+      {/* 10. Toast Notification Banner */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 text-xs font-medium border border-slate-700 animate-in fade-in slide-in-from-bottom-2 duration-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />

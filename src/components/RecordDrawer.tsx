@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { DataType, CustomField, ObjectTemplate, DataRecord, RecordRelationship } from '../types';
+import { DataType, CustomField, ObjectTemplate, DataRecord, RecordRelationship, RecordComment } from '../types';
 import { getDynamicIcon, COLOR_VARIANTS } from '../lib/icons';
 import {
   X,
@@ -18,6 +18,9 @@ import {
   ArrowRight,
   Eye,
   Edit3,
+  MessageSquare,
+  Send,
+  User,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 
@@ -61,6 +64,9 @@ export const RecordDrawer: React.FC<RecordDrawerProps> = ({
   const [title, setTitle] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, any>>({});
+  const [comments, setComments] = useState<RecordComment[]>([]);
+  const [newCommentText, setNewCommentText] = useState('');
+  const [newCommentAuthor, setNewCommentAuthor] = useState('Admin User');
   const [activeTab, setActiveTab] = useState<'fields' | 'links'>('fields');
   const [isSaving, setIsSaving] = useState(false);
   const [previewMarkdownFields, setPreviewMarkdownFields] = useState<Record<string, boolean>>({});
@@ -77,9 +83,12 @@ export const RecordDrawer: React.FC<RecordDrawerProps> = ({
       setTitle(record.title);
       setSelectedTemplateId(record.templateId || null);
       setFields(record.fields || {});
+      setComments(record.comments || []);
     } else {
       // New record
       setTitle('');
+      setComments([]);
+      setNewCommentText('');
       const defaultTmpl = initialTemplateId
         ? typeTemplates.find((t) => t.id === initialTemplateId)
         : typeTemplates.find((t) => t.isDefault) || typeTemplates[0];
@@ -116,6 +125,26 @@ export const RecordDrawer: React.FC<RecordDrawerProps> = ({
     setFields((prev) => ({ ...prev, [fieldId]: val }));
   };
 
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCommentText.trim()) return;
+
+    const newComment: RecordComment = {
+      id: `comment_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      recordId: record?.id || '',
+      authorName: newCommentAuthor.trim() || 'Anonymous',
+      content: newCommentText.trim(),
+      createdAt: new Date().toISOString(),
+    };
+
+    setComments((prev) => [...prev, newComment]);
+    setNewCommentText('');
+  };
+
+  const handleDeleteComment = (commentId: string) => {
+    setComments((prev) => prev.filter((c) => c.id !== commentId));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
@@ -127,6 +156,7 @@ export const RecordDrawer: React.FC<RecordDrawerProps> = ({
         templateId: selectedTemplateId,
         title: title.trim(),
         fields,
+        comments,
       });
       onClose();
     } catch (err) {
@@ -505,6 +535,108 @@ export const RecordDrawer: React.FC<RecordDrawerProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Comments Section (Enabled per Data Type) */}
+                {currentDataType?.enableComments !== false && (
+                  <div className="mt-8 pt-6 border-t border-slate-200 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1 rounded bg-indigo-50 text-indigo-700">
+                          <MessageSquare className="w-4 h-4" />
+                        </div>
+                        <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                          Comments & Activity ({comments.length})
+                        </h4>
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {comments.length === 0 ? 'No comments yet' : `${comments.length} posted`}
+                      </span>
+                    </div>
+
+                    {/* Comments List */}
+                    <div className="space-y-2.5">
+                      {comments.map((comment) => (
+                        <div
+                          key={comment.id}
+                          className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 transition hover:border-slate-300"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-[10px]">
+                                {comment.authorName.charAt(0).toUpperCase()}
+                              </div>
+                              <span className="text-xs font-semibold text-slate-800">
+                                {comment.authorName}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {new Date(comment.createdAt).toLocaleDateString(undefined, {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteComment(comment.id)}
+                                className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition cursor-pointer"
+                                title="Delete comment"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-wrap pl-8">
+                            {comment.content}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* New Comment Composer */}
+                    <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2 shadow-2xs">
+                      <div className="flex items-center gap-2">
+                        <User className="w-3.5 h-3.5 text-slate-400" />
+                        <input
+                          type="text"
+                          placeholder="Your Name / Handle..."
+                          value={newCommentAuthor}
+                          onChange={(e) => setNewCommentAuthor(e.target.value)}
+                          className="px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs text-slate-800 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        placeholder="Write a comment or note about this record..."
+                        value={newCommentText}
+                        onChange={(e) => setNewCommentText(e.target.value)}
+                        className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                            handleAddComment(e);
+                          }
+                        }}
+                      />
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[10px] text-slate-400">
+                          Tip: Press Cmd+Enter to quickly submit comment
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleAddComment}
+                          disabled={!newCommentText.trim()}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition cursor-pointer shadow-2xs"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Post Comment</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               /* Relationships Tab */

@@ -17,6 +17,10 @@ import {
   RefreshCw,
   X,
   FileCode,
+  FileText,
+  PanelLeft,
+  Settings,
+  Menu,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -36,8 +40,17 @@ interface HeaderProps {
   onOpenFastAi: () => void;
   onOpenDeepPlan: () => void;
   onResetDatabase: () => void;
-  onOpenKeepSync?: () => void;
+  onToggleSidebar: () => void;
+  onOpenSettings: () => void;
 }
+
+const VIEW_OPTIONS = [
+  { id: 'table', label: 'Table View', shortLabel: 'Table', icon: TableIcon, desc: 'Spreadsheet-like tabular grid' },
+  { id: 'board', label: 'Kanban Board', shortLabel: 'Board', icon: Kanban, desc: 'Drag-and-drop grouped columns' },
+  { id: 'list', label: 'List View', shortLabel: 'List', icon: List, desc: 'Compact chronological list' },
+  { id: 'calendar', label: 'Calendar View', shortLabel: 'Calendar', icon: Calendar, desc: 'Timeline and date scheduler' },
+  { id: 'graph', label: 'Graph View', shortLabel: 'Graph', icon: Network, desc: 'Relational knowledge graph' },
+];
 
 export const Header: React.FC<HeaderProps> = ({
   currentDataType,
@@ -56,9 +69,13 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenFastAi,
   onOpenDeepPlan,
   onResetDatabase,
-  onOpenKeepSync,
+  onToggleSidebar,
+  onOpenSettings,
 }) => {
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [viewMenuOpen, setViewMenuOpen] = useState(false);
+
+  const currentViewOption = VIEW_OPTIONS.find((v) => v.id === viewMode) || VIEW_OPTIONS[0];
 
   // Available templates for the current data type or all
   const relevantTemplates = currentDataType
@@ -70,38 +87,53 @@ export const Header: React.FC<HeaderProps> = ({
     : COLOR_VARIANTS.indigo;
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-6 flex items-center justify-between gap-4 select-none z-10">
-      {/* Title & Context */}
-      <div className="flex items-center gap-3 min-w-0">
+    <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 select-none z-20 flex-shrink-0">
+      {/* Left: Sidebar Toggle & Context Title */}
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
+        {/* Sidebar Toggle Button */}
+        <button
+          onClick={onToggleSidebar}
+          title="Toggle Navigation Sidebar"
+          className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer flex-shrink-0"
+        >
+          <PanelLeft className="w-5 h-5" />
+        </button>
+
         {currentDataType ? (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`p-1.5 rounded-lg ${colorInfo.bg} ${colorInfo.text} border ${colorInfo.border}`}>
-              {getDynamicIcon(currentDataType.icon, 'w-5 h-5')}
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`p-1.5 rounded-lg ${colorInfo.bg} ${colorInfo.text} border ${colorInfo.border} flex-shrink-0 hidden xs:inline-flex`}
+            >
+              {getDynamicIcon(currentDataType.icon, 'w-4 h-4')}
             </span>
             <div className="min-w-0">
-              <h2 className="font-semibold text-slate-900 text-base leading-tight truncate">
+              <h2 className="font-bold text-slate-900 text-sm sm:text-base leading-tight truncate">
                 {currentDataType.name}
               </h2>
-              <p className="text-xs text-slate-500 truncate hidden sm:block">
+              <p className="text-[11px] text-slate-500 truncate hidden md:block">
                 {currentDataType.description || `Manage and link ${currentDataType.name}`}
               </p>
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200">
-              <TableIcon className="w-5 h-5" />
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 flex-shrink-0 hidden xs:inline-flex">
+              <TableIcon className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="font-semibold text-slate-900 text-base leading-tight">All Workspace Objects</h2>
-              <p className="text-xs text-slate-500 hidden sm:block">Unified cross-type view and relationship map</p>
+            <div className="min-w-0">
+              <h2 className="font-bold text-slate-900 text-sm sm:text-base leading-tight truncate">
+                All Objects
+              </h2>
+              <p className="text-[11px] text-slate-500 hidden md:block truncate">
+                Cross-type view and relationship map
+              </p>
             </div>
           </div>
         )}
       </div>
 
-      {/* Center / Search & View Switcher */}
-      <div className="flex items-center gap-3">
+      {/* Center: Search & View Switcher */}
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-shrink">
         {/* Full-text Global Typeahead Search */}
         <GlobalSearchTypeahead
           records={records}
@@ -116,94 +148,83 @@ export const Header: React.FC<HeaderProps> = ({
           onOpenSchemaStudio={onOpenSchemaStudio}
         />
 
-        {/* View Mode Toggle Switcher */}
-        <div className="hidden lg:flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg text-xs">
+        {/* Single Collapsed View Options Button */}
+        <div className="relative">
           <button
-            onClick={() => onSetViewMode('table')}
-            title="Table View"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-              viewMode === 'table' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
+            type="button"
+            onClick={() => setViewMenuOpen(!viewMenuOpen)}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold transition cursor-pointer border border-slate-200 shadow-2xs"
+            title="Change visual layout view"
           >
-            <TableIcon className="w-3.5 h-3.5" />
-            <span>Table</span>
+            {currentViewOption && <currentViewOption.icon className="w-3.5 h-3.5 text-indigo-600" />}
+            <span className="font-medium">{currentViewOption?.shortLabel || 'View'}</span>
+            <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${viewMenuOpen ? 'rotate-180' : ''}`} />
           </button>
 
-          <button
-            onClick={() => onSetViewMode('board')}
-            title="Kanban Board View"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-              viewMode === 'board' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Kanban className="w-3.5 h-3.5" />
-            <span>Board</span>
-          </button>
-
-          <button
-            onClick={() => onSetViewMode('list')}
-            title="List View"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-              viewMode === 'list' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" />
-            <span>List</span>
-          </button>
-
-          <button
-            onClick={() => onSetViewMode('calendar')}
-            title="Calendar View"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-              viewMode === 'calendar' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Calendar</span>
-          </button>
-
-          <button
-            onClick={() => onSetViewMode('graph')}
-            title="Relationship Graph View"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition ${
-              viewMode === 'graph' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Network className="w-3.5 h-3.5" />
-            <span>Graph</span>
-          </button>
+          {viewMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setViewMenuOpen(false)} />
+              <div className="absolute right-0 mt-1.5 w-56 bg-white border border-slate-200 rounded-xl shadow-xl z-40 py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                  Select Layout View
+                </div>
+                {VIEW_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const isSelected = viewMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        onSetViewMode(opt.id as ViewMode);
+                        setViewMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left flex items-start gap-2.5 hover:bg-slate-50 transition cursor-pointer ${
+                        isSelected ? 'bg-indigo-50/70 text-indigo-900 font-semibold' : 'text-slate-700'
+                      }`}
+                    >
+                      <div className={`p-1.5 rounded-md mt-0.5 ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs flex items-center justify-between">
+                          <span>{opt.label}</span>
+                          {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" />}
+                        </div>
+                        <p className="text-[10px] text-slate-400 truncate">{opt.desc}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
-      {/* Action Buttons */}
-      <div className="flex items-center gap-2">
-        {/* Google Keep Sync Button */}
-        {onOpenKeepSync && (
-          <button
-            onClick={onOpenKeepSync}
-            title="Import & Sync notes from Google Keep"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 rounded-lg text-xs font-medium transition"
-          >
-            <div className="w-3.5 h-3.5 rounded bg-amber-500 flex items-center justify-center text-white text-[8px]">
-              <svg viewBox="0 0 24 24" className="w-2.5 h-2.5 fill-current">
-                <path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7zm2.85 11.1l-.85.6V16h-4v-1.3l-.85-.6C7.8 13.16 7 11.18 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 2.18-.8 4.16-2.15 5.1z" />
-              </svg>
-            </div>
-            <span className="hidden sm:inline">Google Keep</span>
-          </button>
-        )}
-
-        {/* Fast AI Capture Button */}
+      {/* Right: Actions */}
+      <div className="flex items-center gap-2 flex-shrink-0">
+        {/* Fast AI Quick Capture */}
         <button
           onClick={onOpenFastAi}
-          title="Quick capture one-liner or notes with Gemini Flash Lite"
-          className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 rounded-lg text-xs font-medium transition"
+          title="Quick capture notes or tasks with Gemini Flash Lite"
+          className="h-9 px-3 bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 rounded-lg text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
         >
           <Zap className="w-3.5 h-3.5 text-sky-600" />
-          <span className="hidden sm:inline">AI Quick Capture</span>
+          <span className="hidden sm:inline">AI Capture</span>
         </button>
 
-        {/* Primary "+ New [Type]" Button with Template dropdown */}
+        {/* Settings & Integrations Modal Trigger */}
+        <button
+          onClick={onOpenSettings}
+          title="Workspace Settings & Cloud Integrations"
+          className="h-9 px-2.5 sm:px-3 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900 border border-slate-200 rounded-lg text-xs font-semibold shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <Settings className="w-4 h-4 text-slate-600" />
+          <span className="hidden md:inline">Settings</span>
+        </button>
+
+        {/* Primary "+ New [Type]" Button Group */}
         <div className="relative">
           <div className="inline-flex rounded-lg shadow-xs">
             <button
@@ -211,16 +232,15 @@ export const Header: React.FC<HeaderProps> = ({
                 const targetType = currentDataType?.id || (dataTypes[0]?.id || 'tasks');
                 onOpenNewRecord(targetType);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-l-lg text-xs font-medium transition"
+              className="h-9 px-3 sm:px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-l-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              <span>
-                New {currentDataType ? currentDataType.singularName : 'Record'}
-              </span>
+              <span>New {currentDataType ? currentDataType.singularName : 'Record'}</span>
             </button>
+
             <button
               onClick={() => setTemplateMenuOpen(!templateMenuOpen)}
-              className="px-2 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-r-lg border-l border-indigo-500 text-xs transition"
+              className="h-9 px-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-r-lg border-l border-indigo-500 text-xs flex items-center transition cursor-pointer"
               title="Select a template"
             >
               <ChevronDown className="w-3.5 h-3.5" />
@@ -231,69 +251,41 @@ export const Header: React.FC<HeaderProps> = ({
           {templateMenuOpen && (
             <>
               <div
-                className="fixed inset-0 z-20"
+                className="fixed inset-0 z-30"
                 onClick={() => setTemplateMenuOpen(false)}
               />
-              <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-30 divide-y divide-slate-100">
-                <div className="px-3 py-2">
+              <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-40 divide-y divide-slate-100">
+                <div className="px-3 py-2 bg-slate-50">
                   <span className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                     Choose an Object Template
                   </span>
                 </div>
 
-                <div className="py-1 max-h-64 overflow-y-auto">
-                  {relevantTemplates.map((tmpl) => {
-                    const parentType = dataTypes.find((t) => t.id === tmpl.dataTypeId);
-                    return (
+                <div className="py-1 max-h-60 overflow-y-auto">
+                  {relevantTemplates.length === 0 ? (
+                    <div className="px-3 py-2 text-xs text-slate-400">
+                      No custom templates for this type.
+                    </div>
+                  ) : (
+                    relevantTemplates.map((t) => (
                       <button
-                        key={tmpl.id}
+                        key={t.id}
                         onClick={() => {
                           setTemplateMenuOpen(false);
-                          onOpenNewRecord(tmpl.dataTypeId, tmpl.id);
+                          onOpenNewRecord(t.dataTypeId, t.id);
                         }}
-                        className="w-full text-left px-3 py-2 hover:bg-indigo-50 flex items-start gap-2.5 transition group"
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-start gap-2.5 transition cursor-pointer"
                       >
-                        <div className="p-1 rounded bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700 mt-0.5">
-                          {getDynamicIcon(tmpl.icon || 'FileText', 'w-3.5 h-3.5')}
+                        <div className="p-1 rounded bg-slate-100 text-slate-600 mt-0.5 flex-shrink-0">
+                          {getDynamicIcon(t.icon, 'w-3.5 h-3.5')}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-medium text-xs text-slate-800 group-hover:text-indigo-900 truncate">
-                              {tmpl.name}
-                            </span>
-                            {parentType && !currentDataType && (
-                              <span className="text-[10px] text-slate-400 font-mono">
-                                {parentType.singularName}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 line-clamp-1">
-                            {tmpl.description}
-                          </p>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-800 truncate">{t.name}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{t.description}</p>
                         </div>
                       </button>
-                    );
-                  })}
-
-                  {relevantTemplates.length === 0 && (
-                    <div className="px-3 py-3 text-center text-xs text-slate-400">
-                      No custom templates configured yet.
-                    </div>
+                    ))
                   )}
-                </div>
-
-                <div className="px-3 py-2 bg-slate-50 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-500">Blank Object</span>
-                  <button
-                    onClick={() => {
-                      setTemplateMenuOpen(false);
-                      const targetType = currentDataType?.id || (dataTypes[0]?.id || 'tasks');
-                      onOpenNewRecord(targetType);
-                    }}
-                    className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
-                  >
-                    Create blank &rarr;
-                  </button>
                 </div>
               </div>
             </>

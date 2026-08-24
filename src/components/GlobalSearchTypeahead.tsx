@@ -192,12 +192,10 @@ export const GlobalSearchTypeahead: React.FC<GlobalSearchTypeaheadProps> = ({
   const isBelowThreshold = charCount > 0 && charCount < 3;
 
   return (
-    <div ref={containerRef} className="relative z-30">
+    <div ref={containerRef} className="relative z-30 flex-shrink min-w-0">
       {/* Search Input Box */}
       <div
-        className={`relative flex items-center transition-all duration-200 ${
-          isFocused ? 'w-64 md:w-80 lg:w-96' : 'w-48 md:w-64'
-        }`}
+        className={`relative flex items-center transition-all duration-200 w-36 sm:w-48 md:w-60 lg:w-72 max-w-full`}
       >
         <Search
           className={`w-4 h-4 absolute left-3 transition-colors ${
@@ -271,7 +269,7 @@ export const GlobalSearchTypeahead: React.FC<GlobalSearchTypeaheadProps> = ({
       {isOpen && searchQuery.trim().length >= 3 && (
         <div
           id="global-search-typeahead-menu"
-          className="absolute left-0 mt-1.5 w-[360px] md:w-[480px] lg:w-[540px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[500px] animate-in fade-in slide-in-from-top-2 duration-150"
+          className="absolute left-0 sm:left-auto sm:right-0 md:left-0 mt-1.5 w-[calc(100vw-2rem)] sm:w-[420px] md:w-[480px] lg:w-[540px] max-w-[90vw] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[500px] animate-in fade-in slide-in-from-top-2 duration-150"
         >
           {/* Header Summary & Category Tabs */}
           <div className="px-3.5 py-2.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">

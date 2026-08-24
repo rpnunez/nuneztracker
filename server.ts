@@ -65,6 +65,9 @@ async function startServer() {
       icon: icon || 'Folder',
       color: color || 'indigo',
       isSystem: false,
+      enableComments: req.body.enableComments !== undefined ? !!req.body.enableComments : true,
+      enableRecordHistory: req.body.enableRecordHistory !== undefined ? !!req.body.enableRecordHistory : true,
+      enableFieldHistory: req.body.enableFieldHistory !== undefined ? !!req.body.enableFieldHistory : true,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -298,7 +301,7 @@ async function startServer() {
   }
 
   app.post('/api/v1/records', (req: Request, res: Response) => {
-    const { dataTypeId, templateId, title, fields } = req.body;
+    const { dataTypeId, templateId, title, fields, comments } = req.body;
     if (!dataTypeId || !title) {
       res.status(400).json({ success: false, error: 'dataTypeId and title are required' });
       return;
@@ -309,6 +312,7 @@ async function startServer() {
       templateId: templateId || null,
       title: title.trim(),
       fields: fields || {},
+      comments: comments || [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -324,11 +328,99 @@ async function startServer() {
       res.status(404).json({ success: false, error: 'Record not found' });
       return;
     }
+
+    const prevRecord = JSON.parse(JSON.stringify(records[index])) as DataRecord;
+    const dataType = dataTypes.find((dt) => dt.id === prevRecord.dataTypeId);
+    const author = req.body._author || req.body.author || 'Admin User';
+    const reason = req.body._reason || req.body.reason || 'Record updated';
+
+    // Calculate per-field changes
+    const newTitle = req.body.title !== undefined ? req.body.title : prevRecord.title;
+    const newFields = req.body.fields !== undefined ? req.body.fields : prevRecord.fields;
+    const changedFields: { fieldId: string; fieldName: string; oldValue: any; newValue: any }[] = [];
+
+    if (newTitle !== prevRecord.title) {
+      changedFields.push({
+        fieldId: '__title',
+        fieldName: 'Title',
+        oldValue: prevRecord.title,
+        newValue: newTitle,
+      });
+    }
+
+    const typeFields = customFields.filter((f) => f.dataTypeId === prevRecord.dataTypeId);
+    const allFieldKeys = new Set([...Object.keys(prevRecord.fields || {}), ...Object.keys(newFields || {})]);
+
+    allFieldKeys.forEach((fId) => {
+      const oldVal = prevRecord.fields?.[fId];
+      const newVal = newFields?.[fId];
+      if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+        const fieldMeta = typeFields.find((f) => f.id === fId);
+        changedFields.push({
+          fieldId: fId,
+          fieldName: fieldMeta ? fieldMeta.name : fId,
+          oldValue: oldVal ?? null,
+          newValue: newVal ?? null,
+        });
+      }
+    });
+
+    const nowIso = new Date().toISOString();
+    let updatedFieldHistory = [...(prevRecord.fieldHistory || [])];
+    if (dataType?.enableFieldHistory !== false && changedFields.length > 0) {
+      changedFields.forEach((cf) => {
+        updatedFieldHistory.unshift({
+          id: `fh_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          recordId: id,
+          fieldId: cf.fieldId,
+          fieldName: cf.fieldName,
+          oldValue: cf.oldValue,
+          newValue: cf.newValue,
+          author,
+          timestamp: nowIso,
+        });
+      });
+    }
+
+    let updatedRevisions = [...(prevRecord.revisions || [])];
+    if (dataType?.enableRecordHistory !== false && changedFields.length > 0) {
+      // If no initial revision exists, save initial state as Rev 1
+      if (updatedRevisions.length === 0) {
+        updatedRevisions.push({
+          id: `rev_${id}_1`,
+          recordId: id,
+          revisionNumber: 1,
+          title: prevRecord.title,
+          fields: JSON.parse(JSON.stringify(prevRecord.fields || {})),
+          author: 'Alex Carter',
+          reason: 'Initial creation snapshot',
+          createdAt: prevRecord.createdAt || nowIso,
+        });
+      }
+      const nextRevNumber = updatedRevisions.length + 1;
+      updatedRevisions.push({
+        id: `rev_${id}_${nextRevNumber}_${Date.now().toString(36)}`,
+        recordId: id,
+        revisionNumber: nextRevNumber,
+        title: newTitle,
+        fields: JSON.parse(JSON.stringify(newFields || {})),
+        author,
+        reason,
+        createdAt: nowIso,
+        changes: changedFields,
+      });
+    }
+
     records[index] = {
       ...records[index],
       ...req.body,
-      updatedAt: new Date().toISOString(),
+      title: newTitle,
+      fields: newFields,
+      fieldHistory: updatedFieldHistory,
+      revisions: updatedRevisions,
+      updatedAt: nowIso,
     };
+
     syncRecordRelationships(records[index]);
     res.json({ success: true, data: records[index] });
   });

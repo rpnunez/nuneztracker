@@ -18,6 +18,8 @@ import {
   ArrowRight,
   Shield,
   Zap,
+  MessageSquare,
+  History,
 } from 'lucide-react';
 
 interface SchemaStudioProps {
@@ -59,6 +61,9 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
   const [newTypeDescription, setNewTypeDescription] = useState('');
   const [newTypeIcon, setNewTypeIcon] = useState('FolderKanban');
   const [newTypeColor, setNewTypeColor] = useState('indigo');
+  const [newTypeEnableComments, setNewTypeEnableComments] = useState(true);
+  const [newTypeEnableRecordHistory, setNewTypeEnableRecordHistory] = useState(true);
+  const [newTypeEnableFieldHistory, setNewTypeEnableFieldHistory] = useState(true);
 
   // New Field Modal State
   const [newFieldModalOpen, setNewFieldModalOpen] = useState(false);
@@ -98,10 +103,16 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
         description: newTypeDescription.trim(),
         icon: newTypeIcon,
         color: newTypeColor,
+        enableComments: newTypeEnableComments,
+        enableRecordHistory: newTypeEnableRecordHistory,
+        enableFieldHistory: newTypeEnableFieldHistory,
       });
       setNewTypeModalOpen(false);
       setNewTypeName('');
       setNewTypeSingular('');
+      setNewTypeEnableComments(true);
+      setNewTypeEnableRecordHistory(true);
+      setNewTypeEnableFieldHistory(true);
       setSelectedTypeId(created.id);
     } catch (err) {
       console.error(err);
@@ -433,12 +444,66 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
                 </div>
               </div>
 
-              {/* Sub-tabs & Delete button */}
+              {/* Sub-tabs & Comments Toggle & Delete button */}
               <div className="flex items-center gap-3">
+                {/* Enable Comments Toggle for current entity */}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const currentVal = selectedDataType?.enableComments !== false;
+                    await onUpdateDataType(selectedDataType.id, { enableComments: !currentVal });
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    selectedDataType?.enableComments !== false
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                  }`}
+                  title="Toggle comments on this data type"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Comments: {selectedDataType?.enableComments !== false ? 'ON' : 'OFF'}</span>
+                </button>
+
+                {/* Enable Record History (Snapshots / Revisions) Toggle */}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const currentVal = selectedDataType?.enableRecordHistory !== false;
+                    await onUpdateDataType(selectedDataType.id, { enableRecordHistory: !currentVal });
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    selectedDataType?.enableRecordHistory !== false
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                      : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                  }`}
+                  title="Toggle full snapshot revisions on this data type"
+                >
+                  <History className="w-3.5 h-3.5" />
+                  <span>Revisions: {selectedDataType?.enableRecordHistory !== false ? 'ON' : 'OFF'}</span>
+                </button>
+
+                {/* Enable Per-Field History Toggle */}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const currentVal = selectedDataType?.enableFieldHistory !== false;
+                    await onUpdateDataType(selectedDataType.id, { enableFieldHistory: !currentVal });
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                    selectedDataType?.enableFieldHistory !== false
+                      ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100'
+                      : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                  }`}
+                  title="Toggle per-field change tracking audit log"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Field History: {selectedDataType?.enableFieldHistory !== false ? 'ON' : 'OFF'}</span>
+                </button>
+
                 <div className="flex items-center p-0.5 bg-slate-200 rounded-lg text-xs">
                   <button
                     onClick={() => setStudioTab('fields')}
-                    className={`px-3 py-1.5 rounded-md font-medium transition ${
+                    className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
                       studioTab === 'fields' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -446,7 +511,7 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
                   </button>
                   <button
                     onClick={() => setStudioTab('templates')}
-                    className={`px-3 py-1.5 rounded-md font-medium transition ${
+                    className={`px-3 py-1.5 rounded-md font-medium transition cursor-pointer ${
                       studioTab === 'templates' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -462,7 +527,7 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
                         setSelectedTypeId(dataTypes[0]?.id || 'projects');
                       }
                     }}
-                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition"
+                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition cursor-pointer"
                     title="Delete custom data type"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -700,6 +765,57 @@ export const SchemaStudio: React.FC<SchemaStudioProps> = ({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              {/* Enable Comments Checkbox */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-slate-800 block text-xs">Enable Comments & Discussions</span>
+                  <span className="text-[11px] text-slate-500 block">Allow users to post notes and activity comments on records.</span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTypeEnableComments}
+                    onChange={(e) => setNewTypeEnableComments(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
+
+              {/* Enable Record History Checkbox */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-slate-800 block text-xs">Enable Record Snapshot Revisions</span>
+                  <span className="text-[11px] text-slate-500 block">Automatically take full snapshots (like WordPress revisions) to compare & restore.</span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTypeEnableRecordHistory}
+                    onChange={(e) => setNewTypeEnableRecordHistory(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
+              </div>
+
+              {/* Enable Field History Checkbox */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-slate-800 block text-xs">Enable Per-Field Change Tracking</span>
+                  <span className="text-[11px] text-slate-500 block">Record who changed what field with old vs new value diffs.</span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTypeEnableFieldHistory}
+                    onChange={(e) => setNewTypeEnableFieldHistory(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-indigo-600"></div>
+                </label>
               </div>
 
               <div className="pt-3 flex items-center justify-end gap-2">
