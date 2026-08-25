@@ -40,10 +40,10 @@ export const FastAiModal: React.FC<FastAiModalProps> = ({
       }
 
       const data = await res.json();
-      setParsedItem(data.result);
-    } catch (err) {
+      setParsedItem(data.result || data.data);
+    } catch (err: any) {
       console.error(err);
-      alert('Error communicating with Gemini Flash Lite.');
+      alert(err.message || 'Error communicating with Gemini Fast Assist.');
     } finally {
       setIsProcessing(false);
     }

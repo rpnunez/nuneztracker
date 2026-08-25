@@ -57,10 +57,14 @@ export const DeepPlannerModal: React.FC<DeepPlannerModalProps> = ({
       }
 
       const data = await res.json();
-      setGeneratedPlan(data.plan);
-    } catch (err) {
+      if (data.plan || data.data) {
+        setGeneratedPlan(data.plan || data.data);
+      } else {
+        throw new Error(data.error || 'Failed to generate deep plan');
+      }
+    } catch (err: any) {
       console.error(err);
-      alert('Error communicating with Gemini Thinking AI. Please ensure GEMINI_API_KEY is configured.');
+      alert(err.message || 'Error communicating with Gemini Thinking AI.');
     } finally {
       setIsThinking(false);
     }
@@ -90,9 +94,9 @@ export const DeepPlannerModal: React.FC<DeepPlannerModalProps> = ({
             </div>
             <div>
               <h2 className="font-bold text-white text-base flex items-center gap-2">
-                Gemini 3.1 Pro Deep Planner
+                Gemini 3.7 Flash Deep Planner
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                  Thinking Mode (Level: High)
+                  Strategic Systems Mode
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
@@ -151,7 +155,7 @@ export const DeepPlannerModal: React.FC<DeepPlannerModalProps> = ({
                 className="flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold transition shadow-md shadow-purple-900/30"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{isThinking ? 'Thinking & Synthesizing (Gemini 3.1 Pro)...' : 'Synthesize Deep Plan'}</span>
+                <span>{isThinking ? 'Synthesizing with Gemini 3.7 Flash...' : 'Synthesize Deep Plan'}</span>
               </button>
             </div>
           </div>
@@ -161,7 +165,7 @@ export const DeepPlannerModal: React.FC<DeepPlannerModalProps> = ({
             <div className="py-12 text-center space-y-3">
               <div className="w-12 h-12 rounded-full border-2 border-purple-500 border-t-transparent animate-spin mx-auto" />
               <p className="text-sm font-medium text-purple-300">
-                Gemini 3.1 Pro is executing deep reasoning & dependency analysis...
+                Gemini 3.7 Flash is executing strategic reasoning & dependency analysis...
               </p>
               <p className="text-xs text-slate-500">
                 Architecting interconnected projects, milestone tasks, documentation, and calendar deadlines.
