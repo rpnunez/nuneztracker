@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   DataRecord,
   DataType,
@@ -33,9 +33,16 @@ import {
   Info,
   RotateCcw,
   Maximize2,
+  Network,
+  Search,
+  Filter,
+  MapPin,
+  AlertCircle,
+  Eye,
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { ReviewRevisionsModal } from './ReviewRevisionsModal';
+import { RecordGraphTab } from './RecordGraphTab';
 
 interface ViewRecordModalProps {
   isOpen: boolean;
@@ -74,7 +81,9 @@ export function ViewRecordModal({
 }: ViewRecordModalProps) {
   if (!isOpen || !record) return null;
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'relationships' | 'history' | 'comments'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'content' | 'graph' | 'history' | 'comments'>('overview');
+  const [contentSearchQuery, setContentSearchQuery] = useState('');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all');
   const [newCommentText, setNewCommentText] = useState('');
   const [newCommentAuthor, setNewCommentAuthor] = useState('Admin User');
   const [reviewRevisionsOpen, setReviewRevisionsOpen] = useState(false);
@@ -92,6 +101,211 @@ export function ViewRecordModal({
   const outgoingRels = relationships.filter((rel) => rel.sourceRecordId === record.id);
   const incomingRels = relationships.filter((rel) => rel.targetRecordId === record.id);
   const totalRelationships = outgoingRels.length + incomingRels.length;
+
+  // Memoized grouped linked records by DataType
+  interface LinkedRecordItem {
+    record: DataRecord;
+    dataType: DataType | undefined;
+    direction: 'outgoing' | 'incoming' | 'both';
+    relationship: RecordRelationship;
+    roleLabel: string;
+  }
+
+  const groupedLinkedData = useMemo(() => {
+    const seenMap = new Map<string, LinkedRecordItem>();
+
+    outgoingRels.forEach((rel) => {
+      const targetRec = allRecords.find((r) => r.id === rel.targetRecordId);
+      if (targetRec) {
+        const item: LinkedRecordItem = {
+          record: targetRec,
+          dataType: dataTypes.find((dt) => dt.id === targetRec.dataTypeId),
+          direction: 'outgoing',
+          relationship: rel,
+          roleLabel: rel.fieldId.replace(/_rel|_id/g, '').replace(/_/g, ' '),
+        };
+        seenMap.set(targetRec.id, item);
+      }
+    });
+
+    incomingRels.forEach((rel) => {
+      const sourceRec = allRecords.find((r) => r.id === rel.sourceRecordId);
+      if (sourceRec) {
+        if (seenMap.has(sourceRec.id)) {
+          const existing = seenMap.get(sourceRec.id)!;
+          existing.direction = 'both';
+          existing.roleLabel = `${existing.roleLabel} • ${rel.fieldId.replace(/_rel|_id/g, '').replace(/_/g, ' ')}`;
+        } else {
+          const item: LinkedRecordItem = {
+            record: sourceRec,
+            dataType: dataTypes.find((dt) => dt.id === sourceRec.dataTypeId),
+            direction: 'incoming',
+            relationship: rel,
+            roleLabel: rel.fieldId.replace(/_rel|_id/g, '').replace(/_/g, ' '),
+          };
+          seenMap.set(sourceRec.id, item);
+        }
+      }
+    });
+
+    const allLinked = Array.from(seenMap.values());
+
+    // Type counts
+    const countsByType: Record<string, number> = {};
+    allLinked.forEach((i) => {
+      countsByType[i.record.dataTypeId] = (countsByType[i.record.dataTypeId] || 0) + 1;
+    });
+
+    // Filter by query and type
+    const filtered = allLinked.filter((item) => {
+      if (selectedTypeFilter !== 'all' && item.record.dataTypeId !== selectedTypeFilter) {
+        return false;
+      }
+      if (contentSearchQuery.trim()) {
+        const q = contentSearchQuery.toLowerCase();
+        const matchTitle = item.record.title.toLowerCase().includes(q);
+        const matchType = (item.dataType?.name || '').toLowerCase().includes(q);
+        const matchFields = Object.values(item.record.fields || {}).some(
+          (v) => typeof v === 'string' && v.toLowerCase().includes(q)
+        );
+        return matchTitle || matchType || matchFields;
+      }
+      return true;
+    });
+
+    // Group by DataType
+    const groups: {
+      dataType: DataType | undefined;
+      dataTypeId: string;
+      items: LinkedRecordItem[];
+    }[] = [];
+
+    dataTypes.forEach((dt) => {
+      const matched = filtered.filter((i) => i.record.dataTypeId === dt.id);
+      if (matched.length > 0) {
+        groups.push({
+          dataType: dt,
+          dataTypeId: dt.id,
+          items: matched,
+        });
+      }
+    });
+
+    // Catch any remaining types
+    const handledIds = new Set(dataTypes.map((dt) => dt.id));
+    filtered.forEach((i) => {
+      if (!handledIds.has(i.record.dataTypeId)) {
+        handledIds.add(i.record.dataTypeId);
+        groups.push({
+          dataType: undefined,
+          dataTypeId: i.record.dataTypeId,
+          items: filtered.filter((x) => x.record.dataTypeId === i.record.dataTypeId),
+        });
+      }
+    });
+
+    return { allLinked, filtered, groups, countsByType };
+  }, [outgoingRels, incomingRels, allRecords, dataTypes, selectedTypeFilter, contentSearchQuery]);
+
+  // Extract rich details from linked records
+  const getLinkedItemDetails = (rec: DataRecord) => {
+    const f = rec.fields || {};
+    let status: { label: string; color: string } | null = null;
+    let priority: { label: string; color: string } | null = null;
+    let category: string | null = null;
+    let dateStr: string | null = null;
+    let location: string | null = null;
+    let estHours: number | null = null;
+    let budget: number | null = null;
+    let snippet: string | null = null;
+    let tags: string[] = [];
+
+    // Status
+    if (f.task_status) {
+      const opt = customFields.find((cf) => cf.id === 'task_status')?.options?.find((o) => o.value === f.task_status);
+      status = { label: opt?.label || f.task_status, color: opt?.color || 'blue' };
+    } else if (f.proj_status) {
+      const opt = customFields.find((cf) => cf.id === 'proj_status')?.options?.find((o) => o.value === f.proj_status);
+      status = { label: opt?.label || f.proj_status, color: opt?.color || 'emerald' };
+    } else if (f.status) {
+      status = { label: String(f.status), color: 'slate' };
+    }
+
+    // Priority
+    if (f.task_priority) {
+      const p = String(f.task_priority).toLowerCase();
+      priority = {
+        label: p.toUpperCase(),
+        color: p === 'urgent' ? 'rose' : p === 'high' ? 'amber' : p === 'medium' ? 'sky' : 'slate',
+      };
+    } else if (f.priority) {
+      priority = { label: String(f.priority).toUpperCase(), color: 'slate' };
+    }
+
+    // Category
+    if (f.note_category) {
+      const opt = customFields.find((cf) => cf.id === 'note_category')?.options?.find((o) => o.value === f.note_category);
+      category = opt?.label || f.note_category;
+    }
+
+    // Dates
+    if (f.task_due_date) {
+      dateStr = `Due ${f.task_due_date}`;
+    } else if (f.event_date) {
+      try {
+        dateStr = new Date(f.event_date).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      } catch {
+        dateStr = f.event_date;
+      }
+    } else if (f.proj_target_date) {
+      dateStr = `Target ${f.proj_target_date}`;
+    }
+
+    // Location
+    if (f.event_location) {
+      location = String(f.event_location);
+    }
+
+    // Hours & Budget
+    if (f.task_estimated_hours) {
+      estHours = Number(f.task_estimated_hours);
+    }
+    if (f.proj_budget) {
+      budget = Number(f.proj_budget);
+    }
+
+    // Tags
+    if (Array.isArray(f.task_tags)) {
+      tags = f.task_tags;
+    } else if (Array.isArray(f.tags)) {
+      tags = f.tags;
+    }
+
+    // Content preview snippet
+    const rawContent = f.note_content || f.task_notes || f.proj_summary || f.description;
+    if (typeof rawContent === 'string' && rawContent.trim()) {
+      const cleaned = rawContent
+        .replace(/#+\s/g, '')
+        .replace(/\*\*|__/g, '')
+        .replace(/\*|_/g, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/`{1,3}[^`]*`{1,3}/g, '')
+        .replace(/\n+/g, ' ')
+        .trim();
+      if (cleaned.length > 115) {
+        snippet = cleaned.substring(0, 112) + '…';
+      } else {
+        snippet = cleaned;
+      }
+    }
+
+    return { status, priority, category, dateStr, location, estHours, budget, snippet, tags };
+  };
 
   const handlePostComment = (e: React.FormEvent) => {
     e.preventDefault();
@@ -419,15 +633,28 @@ export function ViewRecordModal({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('relationships')}
+                onClick={() => setActiveTab('content')}
                 className={`px-3.5 py-2.5 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'relationships'
+                  activeTab === 'content'
                     ? 'border-indigo-600 text-indigo-600'
                     : 'border-transparent text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <LinkIcon className="w-3.5 h-3.5" />
-                <span>Linked Graph ({totalRelationships})</span>
+                <Layers className="w-3.5 h-3.5" />
+                <span>Linked Content ({groupedLinkedData.allLinked.length})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('graph')}
+                className={`px-3.5 py-2.5 text-xs font-semibold border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'graph'
+                    ? 'border-indigo-600 text-indigo-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Network className="w-3.5 h-3.5" />
+                <span>Cross-Entity Graph ({groupedLinkedData.allLinked.length})</span>
               </button>
 
               <button
@@ -563,102 +790,313 @@ export function ViewRecordModal({
               </div>
             )}
 
-            {/* Relationships Tab */}
-            {activeTab === 'relationships' && (
+            {/* Linked Content Tab (Grouped by Type with Rich Metadata) */}
+            {activeTab === 'content' && (
               <div className="space-y-6">
-                <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                    <div className="flex items-center gap-2">
-                      <LinkIcon className="w-4 h-4 text-indigo-600" />
-                      <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                        Linked Records & Cross-Entity Graph
-                      </h4>
+                <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-5">
+                  {/* Tab Section Header */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-100">
+                        <Layers className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                          <span>Linked Content</span>
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold border border-indigo-100 font-mono">
+                            {groupedLinkedData.allLinked.length} Connected Records
+                          </span>
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Cross-entity objects organized by data type with status, attributes, and content previews.
+                        </p>
+                      </div>
                     </div>
-                    <span className="text-xs text-slate-500 font-medium">
-                      {totalRelationships} Connected Objects
-                    </span>
+
+                    {/* Quick Search & Filter Controls */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={contentSearchQuery}
+                          onChange={(e) => setContentSearchQuery(e.target.value)}
+                          placeholder="Search linked content..."
+                          className="pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44"
+                        />
+                        {contentSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setContentSearchQuery('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
-                  {totalRelationships === 0 ? (
-                    <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2">
-                      <LinkIcon className="w-8 h-8 text-slate-300 mx-auto" />
-                      <p className="text-xs font-semibold text-slate-700">No linked records yet</p>
-                      <p className="text-[11px] text-slate-500">
-                        Link this record to tasks, notes, or events by editing this record or assigning it in related items.
-                      </p>
+                  {/* Type Filter Quick Jump Pills */}
+                  {groupedLinkedData.allLinked.length > 0 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pb-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTypeFilter('all')}
+                        className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
+                          selectedTypeFilter === 'all'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        <span>All</span>
+                        <span className="text-[10px] opacity-75 font-mono">({groupedLinkedData.allLinked.length})</span>
+                      </button>
+
+                      {dataTypes
+                        .filter((dt) => (groupedLinkedData.countsByType[dt.id] || 0) > 0)
+                        .map((dt) => {
+                          const count = groupedLinkedData.countsByType[dt.id] || 0;
+                          const isSelected = selectedTypeFilter === dt.id;
+                          return (
+                            <button
+                              key={dt.id}
+                              type="button"
+                              onClick={() => setSelectedTypeFilter(isSelected ? 'all' : dt.id)}
+                              className={`px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              <span>{dt.name}</span>
+                              <span className="text-[10px] opacity-75 font-mono">({count})</span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+
+                  {/* Body: No Linked Records at all */}
+                  {groupedLinkedData.allLinked.length === 0 ? (
+                    <div className="p-10 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-3">
+                      <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                        <LinkIcon className="w-6 h-6" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">No linked records yet</p>
+                        <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                          Link this record to tasks, notes, or events by editing this record or referencing it in related items.
+                        </p>
+                      </div>
+                    </div>
+                  ) : groupedLinkedData.filtered.length === 0 ? (
+                    /* Search had no results */
+                    <div className="p-8 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-500 text-xs">
+                      No linked records found matching "{contentSearchQuery}".{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setContentSearchQuery('');
+                          setSelectedTypeFilter('all');
+                        }}
+                        className="text-indigo-600 font-semibold underline ml-1 cursor-pointer"
+                      >
+                        Clear filters
+                      </button>
                     </div>
                   ) : (
-                    <div className="space-y-4">
-                      {/* Outgoing links */}
-                      {outgoingRels.length > 0 && (
-                        <div className="space-y-2">
-                          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                            Direct Outgoing References
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {outgoingRels.map((rel) => {
-                              const targetRec = allRecords.find((r) => r.id === rel.targetRecordId);
-                              if (!targetRec) return null;
-                              const targetType = dataTypes.find((dt) => dt.id === targetRec.dataTypeId);
-                              return (
-                                <button
-                                  key={rel.id}
-                                  type="button"
-                                  onClick={() => onOpenLinkedRecord(targetRec.id)}
-                                  className="p-3 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-200 rounded-xl flex items-center justify-between text-left transition cursor-pointer group"
-                                >
-                                  <div>
-                                    <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider block">
-                                      {targetType?.singularName || 'Object'}
-                                    </span>
-                                    <h5 className="text-xs font-bold text-slate-800 group-hover:text-indigo-900 mt-0.5">
-                                      {targetRec.title}
-                                    </h5>
-                                  </div>
-                                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition" />
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
+                    /* Render records grouped by DataType */
+                    <div className="space-y-6">
+                      {groupedLinkedData.groups.map((group) => {
+                        const dt = group.dataType;
+                        const typeTheme = getTypeColor(dt?.color);
+                        return (
+                          <div key={group.dataTypeId} className="space-y-3">
+                            {/* Group Header */}
+                            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                              <div className="flex items-center gap-2">
+                                <div className={`p-1.5 rounded-lg ${typeTheme.bg} ${typeTheme.text}`}>
+                                  {getDynamicIcon(dt?.icon, 'w-4 h-4')}
+                                </div>
+                                <h5 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                                  {dt?.name || group.dataTypeId}
+                                </h5>
+                                <span className="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full font-mono font-medium">
+                                  {group.items.length} {group.items.length === 1 ? (dt?.singularName || 'Item') : (dt?.name || 'Items')}
+                                </span>
+                              </div>
+                            </div>
 
-                      {/* Incoming links */}
-                      {incomingRels.length > 0 && (
-                        <div className="space-y-2 pt-2">
-                          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                            Associated Child Records (Tasks, Notes, Events)
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            {incomingRels.map((rel) => {
-                              const sourceRec = allRecords.find((r) => r.id === rel.sourceRecordId);
-                              if (!sourceRec) return null;
-                              const sourceType = dataTypes.find((dt) => dt.id === sourceRec.dataTypeId);
-                              return (
-                                <button
-                                  key={rel.id}
-                                  type="button"
-                                  onClick={() => onOpenLinkedRecord(sourceRec.id)}
-                                  className="p-3 bg-slate-50 hover:bg-indigo-50/50 border border-slate-200 hover:border-indigo-200 rounded-xl flex items-center justify-between text-left transition cursor-pointer group"
-                                >
-                                  <div>
-                                    <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider block">
-                                      {sourceType?.singularName || 'Linked Item'}
-                                    </span>
-                                    <h5 className="text-xs font-bold text-slate-800 group-hover:text-indigo-900 mt-0.5">
-                                      {sourceRec.title}
-                                    </h5>
-                                  </div>
-                                  <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition" />
-                                </button>
-                              );
-                            })}
+                            {/* Group Cards Grid */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                              {group.items.map((item) => {
+                                const details = getLinkedItemDetails(item.record);
+                                return (
+                                  <button
+                                    key={item.record.id}
+                                    type="button"
+                                    onClick={() => onOpenLinkedRecord(item.record.id)}
+                                    className="p-4 bg-slate-50/80 hover:bg-white border border-slate-200 hover:border-indigo-300 rounded-xl flex flex-col text-left transition duration-150 cursor-pointer group shadow-2xs hover:shadow-md space-y-2.5 relative"
+                                  >
+                                    {/* Top Row: Type Pill, ID & Role */}
+                                    <div className="flex items-center justify-between w-full">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase ${typeTheme.bg} ${typeTheme.text} border ${typeTheme.border}`}>
+                                          {dt?.singularName || 'Object'}
+                                        </span>
+                                        <span className="text-[10px] text-slate-400 font-mono">
+                                          #{item.record.id.replace('rec_', '')}
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 text-[10px] text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                                        <span>{item.direction === 'outgoing' ? 'Outgoing' : 'Child Record'}</span>
+                                        <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-indigo-600 transition" />
+                                      </div>
+                                    </div>
+
+                                    {/* Record Title */}
+                                    <h6 className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition line-clamp-2">
+                                      {item.record.title}
+                                    </h6>
+
+                                    {/* Attribute Badges Row: Status, Priority, Category, Date, Hours, Location */}
+                                    <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                                      {/* Status */}
+                                      {details.status && (
+                                        <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                          details.status.color === 'emerald'
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : details.status.color === 'rose'
+                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                            : details.status.color === 'purple'
+                                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                            : 'bg-blue-50 text-blue-700 border-blue-200'
+                                        }`}>
+                                          <span
+                                            className={`w-1.5 h-1.5 rounded-full ${
+                                              details.status.color === 'emerald'
+                                                ? 'bg-emerald-500'
+                                                : details.status.color === 'rose'
+                                                ? 'bg-rose-500'
+                                                : details.status.color === 'purple'
+                                                ? 'bg-purple-500'
+                                                : 'bg-blue-500'
+                                            }`}
+                                          />
+                                          {details.status.label}
+                                        </span>
+                                      )}
+
+                                      {/* Priority */}
+                                      {details.priority && (
+                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider uppercase border ${
+                                          details.priority.color === 'rose'
+                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                            : details.priority.color === 'amber'
+                                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                                        }`}>
+                                          {details.priority.label}
+                                        </span>
+                                      )}
+
+                                      {/* Category */}
+                                      {details.category && (
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                                          {details.category}
+                                        </span>
+                                      )}
+
+                                      {/* Schedule / Due Date */}
+                                      {details.dateStr && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                                          <Calendar className="w-3 h-3 text-slate-400" />
+                                          {details.dateStr}
+                                        </span>
+                                      )}
+
+                                      {/* Hours */}
+                                      {details.estHours && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                                          <Clock className="w-3 h-3 text-slate-400" />
+                                          {details.estHours}h
+                                        </span>
+                                      )}
+
+                                      {/* Budget */}
+                                      {details.budget && (
+                                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 font-mono">
+                                          <DollarSign className="w-3 h-3 text-emerald-600" />
+                                          {details.budget.toLocaleString()}
+                                        </span>
+                                      )}
+
+                                      {/* Location */}
+                                      {details.location && (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 bg-white px-2 py-0.5 rounded-md border border-slate-200 truncate max-w-[150px]">
+                                          <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
+                                          <span className="truncate">{details.location}</span>
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {/* Excerpt / Note Content Preview */}
+                                    {details.snippet && (
+                                      <div className="p-2.5 bg-white rounded-lg border border-slate-200 text-slate-600 text-xs italic line-clamp-2 leading-relaxed">
+                                        "{details.snippet}"
+                                      </div>
+                                    )}
+
+                                    {/* Tags */}
+                                    {details.tags.length > 0 && (
+                                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                        {details.tags.map((tg) => (
+                                          <span
+                                            key={tg}
+                                            className="inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded bg-slate-200/70 text-slate-700"
+                                          >
+                                            #{tg}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    {/* Footer Link Context */}
+                                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 w-full">
+                                      <span className="truncate">
+                                        Field: <strong className="text-slate-600 font-medium">{item.roleLabel}</strong>
+                                      </span>
+                                      <span className="text-indigo-600 font-semibold group-hover:underline flex items-center gap-0.5">
+                                        <span>Inspect</span>
+                                        <ArrowRight className="w-3 h-3" />
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* Cross-Entity Knowledge Graph Tab */}
+            {activeTab === 'graph' && (
+              <div className="space-y-4">
+                <RecordGraphTab
+                  currentRecord={record}
+                  dataTypes={dataTypes}
+                  customFields={customFields}
+                  allRecords={allRecords}
+                  relationships={relationships}
+                  onOpenLinkedRecord={onOpenLinkedRecord}
+                />
               </div>
             )}
 
